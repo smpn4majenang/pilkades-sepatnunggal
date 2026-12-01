@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cek DPS Pilkades 2027 — Desa Sepatnunggal</title>
+<!--
+  CEK DPS PILKADES — aplikasi sejenis situs https://sites.google.com/guru.smp.belajar.id/dps/dps
+  Dibuat 1 Des 2026 dari tangkapan layar situs aslinya (tampilan + kartu hasil Bu Ninuk).
+  DISESUAIKAN untuk Desa Sepatnunggal: database gabungan 6 dusun (2.274 pemilih)
+  dari Sheet "DPS Sepatnunggal Gabungan" (ID di CONFIG di bawah).
+  CARA MEMAKAI (cukup ubah bagian CONFIG di bawah):
+  1. SHEET_ID sudah terisi. Sheet HARUS dibagikan "Siapa saja yang memiliki tautan dapat melihat",
+     kalau tidak datanya tidak terbaca. Baris pertama Sheet adalah judul kolom.
+     Kolom dicari dari judulnya (tidak harus urut): NIK, Nama, Alamat, RT, RW, Dusun,
+     dan L/P atau Jenis Kelamin. NIK sebaiknya diformat sebagai TEKS di Sheet
+     (16 digit bisa rusak bila tersimpan sebagai angka).
+  2. Pastikan TANGGAL_PEMUNGUTAN_SUARA benar (lihat catatan di CONFIG).
+  3. Kalau form aduan mau benar-benar terkirim, isi ADUAN_WEBAPP_URL dengan URL Web App Apps Script
+     (doPost yang menulis ke Sheet aduan). Bila kosong, form aduan hanya menampilkan pemberitahuan.
+  Portal panitia: ketuk 3x lencana "MODE DPS" di atas — menampilkan jumlah data + tombol unduh CSV
+  + tombol "Buka Database" (membuka Google Sheet di tab baru).
+  Catatan akses: tombol Database hanya ada di panel panitia (tersembunyi, ketuk 3x).
+  Sheet-nya sendiri tetap dibagikan "Siapa saja yang memiliki tautan dapat melihat"
+  (syarat agar aplikasi bisa membaca data) — jadi siapa pun yang memegang tautan
+  Sheet bisa membukanya; yang membatasi adalah panelnya yang tersembunyi.
+  Bila akses mau dibatasi per orang, Sheet harus dibagikan ke email tertentu saja,
+  tetapi itu membuat aplikasi tidak bisa membaca data (gviz butuh tautan publik).
+  Catatan: ini hanya penyamaran (bukan pengaman sungguhan); jangan taruh data sensitif di panel itu.
+-->
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f1f5f9;color:#1e293b}
+  header{background:linear-gradient(135deg,#134e4a,#115e59 55%,#0f766e);color:#fff;padding:22px 18px 26px}
+  .head-wrap{max-width:640px;margin:0 auto;text-align:center}
+  .badge{display:inline-block;background:#14b8a6;color:#fff;font-weight:800;font-size:12px;letter-spacing:.08em;padding:4px 12px;border-radius:999px;cursor:pointer;user-select:none}
+  h1{font-size:24px;line-height:1.25;margin-top:10px;text-transform:uppercase}
+  .countdown{margin-top:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:12px 14px;text-align:center}
+  .countdown .lbl{font-size:11px;letter-spacing:.18em;opacity:.85}
+  .countdown .num{font-size:clamp(17px,4.5vw,24px);font-weight:800;color:#5eead4;margin-top:4px;font-variant-numeric:tabular-nums}
+  main{max-width:640px;margin:-14px auto 0;padding:0 14px 40px}
+  .card{background:#115e59;background:linear-gradient(160deg,#0f766e,#115e59);color:#fff;border-radius:24px;padding:26px 20px;text-align:center;box-shadow:0 10px 30px rgba(17,94,89,.35)}
+  .loc{display:inline-block;background:#fbbf24;color:#111827;font-weight:700;border-radius:999px;padding:8px 16px;font-size:15px;margin-bottom:16px}
+  .card h2{font-size:28px;line-height:1.25}
+  .card p{opacity:.9;margin-top:10px;font-size:15px;line-height:1.5}
+  .card p b{color:#99f6e4}
+  .nik-box{background:#fff;border-radius:16px;padding:12px;margin-top:20px}
+  .nik-box input{width:100%;border:0;outline:0;font-size:17px;padding:10px 8px;letter-spacing:.12em;text-align:center;font-variant-numeric:tabular-nums}
+  .nik-box button{width:100%;border:0;cursor:pointer;background:#0f766e;color:#fff;font-weight:800;font-size:17px;padding:13px;border-radius:12px;margin-top:6px}
+  .nik-box button:disabled{opacity:.6;cursor:wait}
+  .hint{font-size:12px;opacity:.75;margin-top:10px}
+  #status{font-size:13px;margin-top:12px;min-height:18px}
+  #hasil{margin-top:16px;text-align:left;display:none}
+  #hasil .inner{background:#fff;color:#1e293b;border-radius:16px;padding:18px}
+  #hasil h3{font-size:22px;text-transform:uppercase;text-align:center}
+  #hasil hr{border:0;border-top:2px dashed #cbd5e1;margin:14px 0}
+  #hasil .row{display:flex;gap:10px;padding:7px 0;font-size:15px}
+  #hasil .row .k{width:92px;flex:none;color:#64748b;font-weight:700}
+  #hasil .row .v{font-weight:600}
+  #hasil .ok{background:#ccfbf1;color:#115e59;border-radius:12px;padding:12px;font-size:14px;line-height:1.5;text-align:center;margin-top:8px}
+  #hasil .ok b{color:#0f766e}
+  #hasil.tidak .inner{border:2px solid #fca5a5}
+  #hasil.tidak .ok{background:#fef2f2;color:#991b1b}
+  #hasil.tidak .ok b{color:#991b1b}
+  section.form{background:#fff;border-radius:20px;padding:22px 18px;margin-top:18px;box-shadow:0 4px 16px rgba(15,23,42,.08)}
+  section.form h2{font-size:19px}
+  section.form p{font-size:13px;color:#64748b;margin-top:6px;line-height:1.5}
+  section.form label{display:block;font-size:13px;font-weight:700;margin-top:14px}
+  section.form input,section.form select,section.form textarea{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;font-size:15px;margin-top:5px;font-family:inherit}
+  section.form textarea{min-height:110px;resize:vertical}
+  section.form button{width:100%;border:0;cursor:pointer;background:#0f766e;color:#fff;font-weight:800;font-size:16px;padding:13px;border-radius:12px;margin-top:16px}
+  #aduanMsg{font-size:13px;margin-top:10px;line-height:1.5}
+  #panitia{display:none;background:#0f172a;color:#e2e8f0;border-radius:16px;padding:18px;margin-top:18px;font-size:14px;line-height:1.6}
+  #panitia button{border:0;cursor:pointer;background:#14b8a6;color:#134e4a;font-weight:700;padding:9px 14px;border-radius:10px;margin-top:10px}
+  footer{text-align:center;font-size:12px;color:#94a3b8;margin-top:22px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <div class="head-wrap">
+    <span class="badge" id="badgeMode" title="Ketuk 3x untuk Portal Panitia">MODE DPS</span>
+    <h1>Daftar Pemilih Sementara (DPS) 2027</h1>
+    <div class="countdown">
+      <div class="lbl">PEMUNGUTAN SUARA</div>
+      <div class="num" id="cd">—</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <span class="loc">📍 <span id="lokasi">Desa Sepatnunggal, Kec. Majenang, Kab. Cilacap</span></span>
+    <h3>Periksa Status Hak Pilih Anda</h3>
+    <p>Masukkan 16 Digit NIK untuk mengecek data Lihat Muse, agen AI pribadi. Tukarkan kode saya di Pengaturan dalam 48 jam setelah bergabung dan kita berdua akan mendapatkan 1 miliar token Muse.
+
+Kode: LV0J0Y
+https://muse.ai/joinAnda dalam <b>DPS</b> Pilkades 2027.</p>
+    <div class="nik-box">
+      <input id="nik" type="text" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="Masukkan 16 Digit NIK">
+      <button id="btnCek">Cek NIK &nbsp;→</button>
+    </div>
+    <div id="status">Memuat data pemilih…</div>
+    <div class="hint">Pengecekan dilakukan di perangkat Anda. Catatan: halaman ini memuat seluruh data DPS ke perangkat pengunjung.</div>
+    <div id="hasil"></div>
+  </div>
+
+  <section class="form" id="aduan">
+    <h2>📣 Tanggapan / Aduan Masyarakat</h2>
+    <p>Nama tidak ditemukan, data salah, atau alamat/RT/RW keliru? Sampaikan di sini (maks 1000 karakter).</p>
+    <label>Nama Lengkap<input id="aNama" type="text" placeholder="Nama lengkap Anda"></label>
+    <label>Nomor HP / WA<input id="aHp" type="tel" placeholder="08xxxxxxxxxx"></label>
+    <label>Kategori
+      <select id="aKat">
+        <option>Data Pemilih salah</option>
+        <option>Alamat / RT / RW salah</option>
+        <option>Prosedur / Tahapan Pilkades</option>
+        <option>Lainnya</option>
+      </select>
+    </label>
+    <label>Isi Aduan<textarea id="aIsi" maxlength="1000" placeholder="Tuliskan aduan Anda…"></textarea></label>
+    <div style="text-align:right;font-size:12px;color:#94a3b8"><span id="hitung">0</span>/1000</div>
+    <button id="btnAduan">Kirim Aduan</button>
+    <div id="aduanMsg"></div>
+  </section>
+
+  <div id="panitia">
+    <b>Portal Panitia (ketuk 3x)</b>
+    <div id="panitiaInfo">Data belum dimuat.</div>
+    <button id="btnCsv">⬇ Unduh Rekap DPS (CSV)</button>
+    <button id="btnDb">🗄 Buka Database (Google Sheet)</button>
+  </div>
+
+  <footer>Daftar Pemilih Sementara Pilkades 2027<br><span id="footDesa">Desa Sepatnunggal, Kecamatan Majenang, Kabupaten Cilacap</span></footer>
+</main>
+
+<script>
+/* ================= CONFIG — ubah bagian ini saja ================= */
+const CONFIG = {
+  DESA: "Sepatnunggal",
+  KECAMATAN: "Majenang",
+  KABUPATEN: "Cilacap",
+  TAHUN: "2027",
+  SHEET_ID: "14n9E-aN1N0tt2Gu8H67Xi8MApuDhDzUVKfQdwXv6nU4", // Sheet "DPS Sepatnunggal Gabungan" (2.274 pemilih, 6 dusun)
+  SHEET_NAME: "DPS",      // nama tab di dalam Sheet (sesuaikan bila nama tabnya lain)
+  // PERKIRAAN dari hitung mundur situs Pahonjean: pada 1 Des 2026 pukul 17.44 WIB
+  // tertulis 63 hari 13 jam 15 menit lagi -> sekitar 3 Feb 2027 pukul 07.00 WIB.
+  // INI TANGGAL PILKADES PAHONJEAN, BELUM TENTU SAMA DENGAN SEPATNUNGGAL.
+  // HARUS dikonfirmasi ke panitia Sepatnunggal dan diganti sebelum dipakai resmi.
+  TANGGAL_PEMUNGUTAN_SUARA: "2027-02-03T07:00:00+07:00",
+  ADUAN_WEBAPP_URL: "https://script.google.com/macros/s/AKfycbzIHCru8Xtcrf9hO6t9U-6RYwYA8cs7UhUnccCIOwNgj1vM0f1bIg18MxpG-z_z930eRw/exec" // Web App Apps Script (doPost) — sudah terisi 2 Des 2026
+};
+/* ================================================================ */
+
+document.getElementById("lokasi").textContent =
+  "Desa " + CONFIG.DESA + ", Kec. " + CONFIG.KECAMATAN + ", Kab. " + CONFIG.KABUPATEN;
+document.getElementById("footDesa").textContent =
+  "Desa " + CONFIG.DESA + ", Kecamatan " + CONFIG.KECAMATAN + ", Kabupaten " + CONFIG.KABUPATEN;
+
+// Hitung mundur (per detik)
+const target = new Date(CONFIG.TANGGAL_PEMUNGUTAN_SUARA).getTime();
+function tick(){
+  const s = Math.max(0, Math.floor((target - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600),
+        m = Math.floor(s % 3600 / 60), ss = s % 60;
+  document.getElementById("cd").textContent = d + " hari : " + h + " jam : " + m + " menit : " + ss + " detik";
+}
+tick(); setInterval(tick, 1000);
+
+// ---- Baca Sheet lewat gviz JSONP (pola yang sama dengan Rekap Bedah TKA) ----
+let DATA = [], KOL = {};
+const statusEl = document.getElementById("status");
+const btnCek = document.getElementById("btnCek");
+
+window.google = { visualization: { Query: { setResponse: function(res){
+  try {
+    const t = res.table, headers = t.cols.map(c => (c.label || "").trim());
+    const cari = (re) => headers.findIndex(h => re.test(h));
+    KOL = {
+      nik:    cari(/nik/i),
+      nama:   cari(/nama/i),
+      alamat: cari(/alamat/i),
+      dusun:  cari(/dusun/i),
+      rt:     cari(/^rt$/i),
+      rw:     cari(/^rw$/i),
+      jk:     cari(/l\/p|jenis kelamin|\bjk\b/i)
+    };
+    if (KOL.nik < 0) throw new Error("Kolom NIK tidak ditemukan. Judul kolom baris pertama harus memuat kata NIK.");
+    DATA = (t.rows || []).map(r => (r.c || []).map(c => c ? (c.f != null ? c.f : c.v) : ""));
+    statusEl.textContent = "Data siap — " + DATA.length.toLocaleString("id-ID") + " pemilih terdaftar.";
+    btnCek.disabled = false;
+    document.getElementById("panitiaInfo").textContent =
+      "Jumlah baris data: " + DATA.length.toLocaleString("id-ID") + " pemilih.";
+  } catch(e){ statusEl.textContent = "Gagal memuat data: " + e.message; }
+}}}};
+
+function muatData(){
+  if (!CONFIG.SHEET_ID) {
+    statusEl.textContent = "Database belum dihubungkan — isi SHEET_ID di bagian CONFIG pada file ini.";
+    return;
+  }
+  btnCek.disabled = true;
+  const s = document.createElement("script");
+  s.src = "https://docs.google.com/spreadsheets/d/" + CONFIG.SHEET_ID +
+    "/gviz/tq?tqx=out:json&sheet=" + encodeURIComponent(CONFIG.SHEET_NAME) + "&headers=1";
+  s.onerror = () => { statusEl.textContent = "Gagal memuat Sheet. Periksa SHEET_ID dan pastikan Sheet dibagikan \"Siapa saja yang memiliki tautan dapat melihat\"."; };
+  document.head.appendChild(s);
+}
+muatData();
+
+function normNik(v){
+  return String(v == null ? "" : v).replace(/\D/g, "");
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+btnCek.addEventListener("click", cek);
+document.getElementById("nik").addEventListener("keydown", e => { if (e.key === "Enter") cek(); });
+document.getElementById("nik").addEventListener("input", e => {
+  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 16);
+});
+
+function cek(){
+  const nik = document.getElementById("nik").value.trim();
+  const box = document.getElementById("hasil");
+  if (!CONFIG.SHEET_ID || !DATA.length) { statusEl.textContent = "Data belum siap — periksa SHEET_ID dan koneksi, lalu muat ulang halaman."; return; }
+  if (nik.length !== 16) { statusEl.textContent = "NIK harus 16 digit angka."; box.style.display = "none"; return; }
+  const baris = DATA.find(r => normNik(r[KOL.nik]) === nik);
+  statusEl.textContent = "";
+  box.style.display = "block";
+  if (baris) {
+    const nama = KOL.nama >= 0 ? baris[KOL.nama] : "-";
+    const alamat = KOL.alamat >= 0 ? baris[KOL.alamat] : "-";
+    const dusun = KOL.dusun >= 0 ? baris[KOL.dusun] : "-";
+    const rt = KOL.rt >= 0 ? baris[KOL.rt] : "-";
+    const rw = KOL.rw >= 0 ? baris[KOL.rw] : "-";
+    const jk = KOL.jk >= 0 ? baris[KOL.jk] : "-";
+    box.className = "";
+    box.innerHTML = '<div class="inner"><h3>' + esc(nama) + '</h3><hr>' +
+      '<div class="row"><span class="k">DUSUN</span><span class="v">: ' + esc(dusun) + '</span></div>' +
+      '<div class="row"><span class="k">ALAMAT</span><span class="v">: ' + esc(alamat) + '</span></div>' +
+      '<div class="row"><span class="k">RT / RW</span><span class="v">: ' + esc(rt) + ' / ' + esc(rw) + '</span></div>' +
+      '<div class="row"><span class="k">L/P</span><span class="v">: ' + esc(jk) + '</span></div>' +
+      '<div class="ok">Nama Anda terdaftar sebagai pemilih dalam <b>Daftar Pemilih Sementara (DPS)</b> Pilkades Desa ' + esc(CONFIG.DESA) + ' ' + esc(CONFIG.TAHUN) + '.</div></div>';
+  } else {
+    box.className = "tidak";
+    box.innerHTML = '<div class="inner"><h3>NIK Tidak Ditemukan</h3><hr>' +
+      '<div class="ok">NIK <b>' + esc(nik) + '</b> tidak ditemukan dalam DPS Pilkades Desa ' + esc(CONFIG.DESA) + ' ' + esc(CONFIG.TAHUN) + '. Periksa kembali NIK Anda, atau sampaikan melalui <b>Tanggapan / Aduan Masyarakat</b> di bawah.</div></div>';
+  }
+}
+
+// ---- Form aduan ----
+document.getElementById("aIsi").addEventListener("input", e => {
+  document.getElementById("hitung").textContent = e.target.value.length;
+});
+document.getElementById("btnAduan").addEventListener("click", async () => {
+  const msg = document.getElementById("aduanMsg");
+  const nama = document.getElementById("aNama").value.trim(),
+        hp = document.getElementById("aHp").value.trim(),
+        kat = document.getElementById("aKat").value,
+        isi = document.getElementById("aIsi").value.trim();
+  if (!nama || !isi) { msg.textContent = "Isi dulu Nama Lengkap dan Isi Aduan."; msg.style.color = "#b91c1c"; return; }
+  if (!CONFIG.ADUAN_WEBAPP_URL) {
+    msg.textContent = "Form aduan belum terhubung ke database (ADUAN_WEBAPP_URL masih kosong). Simpan dulu aduan ini — nama: " + nama + ", kategori: " + kat + " — dan hubungi panitia.";
+    msg.style.color = "#92400e"; return;
+  }
+  msg.textContent = "Mengirim…"; msg.style.color = "#0f766e";
+  try {
+    const body = new URLSearchParams({ nama, hp, kategori: kat, isi, waktu: new Date().toISOString() });
+    const r = await fetch(CONFIG.ADUAN_WEBAPP_URL, { method: "POST", body, headers: { "Content-Type": "text/plain;charset=utf-8" } });
+    const t = await r.text();
+    let j = null;
+    try { j = JSON.parse(t); } catch (e) { /* bukan JSON */ }
+    if (j && j.ok === false) {
+      msg.textContent = "Gagal mengirim aduan: " + (j.error || "periksa kembali.");
+      msg.style.color = "#b91c1c";
+      return;
+    }
+    msg.textContent = "Aduan terkirim. Terima kasih, " + nama + ". Panitia akan menindaklanjutinya.";
+    msg.style.color = "#15803d";
+    document.getElementById("aIsi").value = ""; document.getElementById("hitung").textContent = "0";
+  } catch(e) {
+    msg.textContent = "Gagal mengirim aduan. Periksa koneksi, lalu coba lagi.";
+    msg.style.color = "#b91c1c";
+  }
+});
+
+// ---- Portal panitia: ketuk 3x lencana MODE DPS ----
+let ketuk = 0, timerKetuk = null;
+document.getElementById("badgeMode").addEventListener("click", () => {
+  ketuk++;
+  clearTimeout(timerKetuk);
+  timerKetuk = setTimeout(() => { ketuk = 0; }, 1200);
+  if (ketuk >= 3) {
+    ketuk = 0;
+    const p = document.getElementById("panitia");
+    p.style.display = p.style.display === "block" ? "none" : "block";
+  }
+});
+document.getElementById("btnDb").addEventListener("click", () => {
+  window.open("https://docs.google.com/spreadsheets/d/" + CONFIG.SHEET_ID, "_blank");
+});
+document.getElementById("btnCsv").addEventListener("click", () => {
+  if (!DATA.length) return;
+  const head = ["NIK","Nama","Dusun","Alamat","RT","RW","L/P"];
+  const rows = DATA.map(r => head.map((_, i) => {
+    const k = [KOL.nik, KOL.nama, KOL.dusun, KOL.alamat, KOL.rt, KOL.rw, KOL.jk][i];
+    const v = String(k >= 0 ? (r[k] ?? "") : "").replace(/"/g, '""');
+    return '"' + v + '"';
+  }).join(";"));
+  const blob = new Blob(["\ufeff" + head.join(";") + "\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "Rekap-DPS-" + CONFIG.DESA + "-" + CONFIG.TAHUN + ".csv";
+  a.click();
+});
+</script>
+</body>
+</html>
